@@ -129,8 +129,11 @@ pub struct TabStyle {
     icon: IconLook,
     /// Under the selected text tab's label.
     underline: StyleColor,
-    /// The bar along the selected tab's top edge: the accent in high contrast, none otherwise and on text tabs.
+    /// The bar along the selected tab's top edge: the accent in high contrast, none otherwise and on text tabs. A panel
+    /// tab in [`PanelTabLook::Underline`] has it along its bottom edge instead, in every contrast.
     indicator: Option<StyleColor>,
+    /// Whether the indicator bar runs along the tab's bottom edge ([`PanelTabLook::Underline`]).
+    indicator_bottom: bool,
     /// A divider at the tab's trailing edge.
     divider: bool,
     /// The pill a panel tab in [`PanelTabLook::Pill`] shows under its label in place of the surface.
@@ -436,6 +439,7 @@ impl Component for Tab<'_> {
             }
         });
         let fill = if pill.is_some() { Stateful::new(c(clear)) } else { fill };
+        let underlined = key.kind == TabKind::Panel && key.panel_look == PanelTabLook::Underline;
         let surface = if ribbon { SurfaceLook::new(fill).radius(UiTokens::corner(tokens.shape.radius.sm)) } else { SurfaceLook::new(fill) };
         let disabled = c(colors.text.disabled);
         let ink = |off: Rgba, on: Rgba| {
@@ -469,7 +473,8 @@ impl Component for Tab<'_> {
             detail: TextLook::new(TypeRole::Caption, ink(colors.text.faint, colors.text.faint)),
             icon: IconLook::new(sizes.icon, label_ink),
             underline: c(colors.text.normal),
-            indicator: (!text_only && cx.contrast() == Contrast::High).then(|| c(colors.accent.solid)),
+            indicator: (!text_only && (underlined || cx.contrast() == Contrast::High)).then(|| c(colors.accent.solid)),
+            indicator_bottom: underlined,
             divider: key.kind.trailing_divider(),
             pill,
             close_side: close_side(cx.os, cx.direction.is_rtl()),
@@ -603,7 +608,9 @@ impl Component for Tab<'_> {
             draw.fill(&PaintShape::Rect(band, pill.radius), cx.resolve(&pill.fill));
         }
         if let (Some(color), true) = (style.indicator, selected) {
-            let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), sizes.indicator.min(rect.height())));
+            let height = sizes.indicator.min(rect.height());
+            let top = if style.indicator_bottom { rect.bottom() - height } else { rect.top() };
+            let bar = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), height));
             draw.fill(&PaintShape::Rect(bar, egui::CornerRadius::ZERO), color);
         }
         // A strip that slides its underline paints the one underline itself.

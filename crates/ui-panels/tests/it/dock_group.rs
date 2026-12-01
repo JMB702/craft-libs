@@ -268,3 +268,41 @@ fn a_click_on_an_app_field_in_the_body_keeps_its_focus() {
     assert!(group_stop.is_some() && fixture.focused() != Some(field_id), "a press on the empty body focuses the group's panel");
     assert_ne!(on_field, group_stop, "the clicks on the field left the group's stop unfocused");
 }
+
+// Underlined panel tabs mark the shown tab with a thin bar along its bottom edge, and only the shown tab; plain tabs
+// have no such bar.
+#[trial]
+fn underlined_tabs_mark_only_the_shown_tab_along_its_bottom_edge() {
+    use craft_ui::tabs::PanelTabLook;
+    let bars = |look: PanelTabLook| {
+        let panels = vec![PanelTitle::new(PanelKey::new(1), "Layers"), PanelTitle::new(PanelKey::new(2), "Pages")];
+        let mut fixture = Fixture::new(move |ui| {
+            let group = DockGroup::new(1usize, Titles::from_content(panels.clone()), panels[0].key).tab_look(look);
+            let _ = group.show_at(ui, Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(300.0, 240.0)), |_, _| ());
+        });
+        fixture.settle();
+        let Some(shown) = fixture.by_label("Layers") else { panic!("the shown tab shows") };
+        let Some(other) = fixture.by_label("Pages") else { panic!("the other tab shows") };
+        let flat = |rect: &Rect| rect.height() > 0.0 && rect.height() <= 4.0 && rect.width() > 8.0;
+        let mut rects = Vec::new();
+        fn walk(shape: &egui::Shape, out: &mut Vec<Rect>) {
+            match shape {
+                egui::Shape::Rect(r) => out.push(r.rect),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        fixture.frame_shapes().iter().for_each(|s| walk(s, &mut rects));
+        let under = |tab: Rect| {
+            rects
+                .iter()
+                .filter(|r| flat(r) && (r.bottom() - tab.bottom()).abs() <= 1.0 && r.left() >= tab.left() - 1.0 && r.right() <= tab.right() + 1.0)
+                .count()
+        };
+        (under(shown.rect), under(other.rect))
+    };
+    let (shown, other) = bars(PanelTabLook::Underline);
+    assert!(shown > 0, "the shown tab has a bar along its bottom edge");
+    assert_eq!(other, 0, "the other tab has none");
+    assert_eq!(bars(PanelTabLook::Plain).0, 0, "plain tabs have no bottom bar");
+}

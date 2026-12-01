@@ -31,6 +31,9 @@ pub enum PanelTabLook {
     /// small control high in the middle of the strip; a tab under the pointer shows the pill too. A dock group's panel
     /// menu button stands in the strip's middle with them.
     Pill,
+    /// The shown tab on the panel surface, as [`Plain`](Self::Plain), with an accent bar along its bottom edge, so the
+    /// panel in front reads at a glance in a row of similar tabs.
+    Underline,
 }
 
 /// The kind of a strip. It sets the defaults below; the host picks one per strip.
