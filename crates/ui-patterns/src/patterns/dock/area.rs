@@ -1161,6 +1161,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             if look.in_window {
                 group = group.in_window();
             }
+            if panels.borrow_mut().header_after_tabs(members, at) {
+                group = group.extra_after_tabs();
+            }
             let spec = scene.spec(&members[at]);
             if minimized {
                 group = group.minimized();

@@ -397,6 +397,10 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// The host's items before the tab strip.
     #[prop(func = "FnMut(&mut egui::Ui, &mut BodyCx<'_>)")]
     extra: Option<HeaderHook<'a>>,
+    /// The host's items sit right after the tab strip in place of before it, and the strip takes only the room its
+    /// tabs need: a document view whose own tabs follow the panel's tab, as a timeline's sequence tabs do.
+    #[prop(flag)]
+    extra_after_tabs: bool,
     /// The shown panel's footer, pinned under the body: [`footer`](DockGroup::footer).
     footer: Option<HeaderHookFn<'a>>,
     /// The size of the group this pass, where its drag starts.
@@ -433,6 +437,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             panel_menu_icon: IconId::new("more"),
             command_states: Vec::new(),
             extra: None,
+            extra_after_tabs: false,
             footer: None,
             size: Vec2::ZERO,
             reported: Reported::default(),
@@ -679,7 +684,8 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                         Text::new(count).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
                     }
                 }
-                if let Some(hook) = extra.as_mut() {
+                let after = self.extra_after_tabs && !titled;
+                if !after && let Some(hook) = extra.as_mut() {
                     hook.run(ui, cx);
                 }
                 if titled {
@@ -711,7 +717,28 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                 };
                 // The env around the tab row holds only values its key follows (the shell, the dock's arrangement, a
                 // floating window's layer), no handle or context rebuilt each pass, so it replays at rest.
-                MemoView::new(("tabs", cx.id), row, tab_row::<P>).show(ui)
+                if !after {
+                    return MemoView::new(("tabs", cx.id), row, tab_row::<P>).show(ui).map(|(strip, tabs, _)| (strip, tabs));
+                }
+                // The host's items follow the tabs: the strip gets the natural width it reported last pass (all the
+                // room the first time), and the items the rest. A width that changed discards the pass, so the row
+                // never shows squeezed or with a gap for a frame.
+                let natural_id = ui.id().with(("tabs-natural", cx.id));
+                let room = ui.available_width();
+                let known = ui.ctx().data(|data| data.get_temp::<f32>(natural_id));
+                let width = known.map_or(room, |natural| natural.ceil().min(room));
+                let size = egui::vec2(width, ui.available_height().max(line));
+                let shown = ui.allocate_ui_with_layout(size, layout, |ui| MemoView::new(("tabs", cx.id), row, tab_row::<P>).show(ui)).inner;
+                if let Some((_, _, natural)) = &shown
+                    && known.is_none_or(|known| (known - natural).abs() > 0.5)
+                {
+                    ui.ctx().data_mut(|data| data.insert_temp(natural_id, *natural));
+                    ui.ctx().request_discard("a dock group's tab row changed its natural width");
+                }
+                if let Some(hook) = extra.as_mut() {
+                    hook.run(ui, cx);
+                }
+                shown.map(|(strip, tabs, _)| (strip, tabs))
             })
             .inner;
         self.extra = extra;
@@ -804,7 +831,7 @@ fn tab_marks(ctx: &egui::Context, panels: &[PanelTitle]) -> Vec<(PanelKey, Optio
 
 /// A group's tab strip with its tab insertion spots. Returns the strip's id and the rect of each tab it shows, which a
 /// replay returns again, moved with the row.
-fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mut TabRow<'_, P>, ui: &mut Ui) -> (Id, Vec<(PanelKey, Rect)>) {
+fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mut TabRow<'_, P>, ui: &mut Ui) -> (Id, Vec<(PanelKey, Rect)>, f32) {
     let env = crate::runtime::env::Env::of(ui);
     let name = Label::from(env.words::<DockWords>().panels.as_str().to_owned());
     let rtl = env.direction.is_rtl();
@@ -877,7 +904,7 @@ fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mu
     if strip.empty_double {
         row.sent.send(TabEvent::EmptyDouble);
     }
-    (strip.response.response.id, strip.tab_rects)
+    (strip.response.response.id, strip.tab_rects, strip.natural_width)
 }
 
 /// Registers the tab insertion spots of a group: the half of each shown tab nearer the start edge inserts before

@@ -99,6 +99,9 @@ pub struct TabStripOutput<K> {
     pub empty_drag: bool,
     /// The second press of a double click went down on the strip's empty room this pass.
     pub empty_double: bool,
+    /// The width the strip needs to show every tab at its natural width, with its end items: a host that places
+    /// something right after the tabs gives the strip this much on its next pass.
+    pub natural_width: f32,
 }
 
 impl<K> Outcome for TabStripOutput<K> {
@@ -168,6 +171,9 @@ struct Report {
     /// The slot (distance from the start edge and width) of each contextual tab fading out, in the order
     /// `StyleCx::exiting` lists them; `None` for one that has no room in the row.
     ghosts: Vec<Option<(f32, f32)>>,
+    /// The width the row takes with every tab at its natural width and the end items in full: what a host that sizes
+    /// the strip to its tabs gives it (`TabStripOutput::natural_width`).
+    natural: f32,
 }
 
 /// The room a contextual tab fading out keeps in the fit until its exit ends: the slot's place among the tabs
@@ -330,6 +336,7 @@ impl StripLayout {
             .collect();
         let selected = lane.iter().position(|place| matches!(*place, Lane::Tab(at) if at == *selected)).unwrap_or(usize::MAX);
         let minimum = min.iter().copied().fold(0.0, f32::max);
+        let natural = padded.iter().sum::<f32>() - if padded.is_empty() { 0.0 } else { tab_gap } + ends_room;
         let fit = mode.fit(&padded, selected, &held, (*width - ends_room).max(0.0) + tab_gap, minimum + tab_gap, *height);
         *shown = vec![false; count];
         *left = vec![*width; count];
@@ -368,7 +375,7 @@ impl StripLayout {
             .collect();
         if !crate::runtime::measure::active(ctx) {
             *report.lock().unwrap_or_else(PoisonError::into_inner) =
-                Report { hidden, tabs_end: at, overflow: fit.overflow_width, placed, ends, ends_room, ghosts: slots };
+                Report { hidden, tabs_end: at, overflow: fit.overflow_width, placed, ends, ends_room, ghosts: slots, natural };
         }
     }
 }
@@ -979,6 +986,7 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Component f
 
     fn finish(self, mut cx: Cx<'_, Self>) -> TabStripOutput<K> {
         let tab_rects = self.tab_rects(&cx);
+        let natural_width = self.report().natural;
         let TabStrip { picked, torn, wheeled, empty_drag, empty_double, can_close, .. } = self;
         let mut response = cx.collection_response();
         let (mut closed, mut menu) = (Vec::new(), None);
@@ -1001,7 +1009,7 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Component f
             mods: craft_keymap::Mods::NONE,
         }));
         response.events = kept;
-        TabStripOutput { response, closed, menu, picked, torn_off: torn, tab_rects, empty_drag, empty_double }
+        TabStripOutput { response, closed, menu, picked, torn_off: torn, tab_rects, empty_drag, empty_double, natural_width }
     }
 }
 

@@ -102,6 +102,12 @@ pub trait DockPanels<P> {
     /// before its tab strip (the default shows none). It does not run for a group whose `group_view` took it.
     fn group_header(&mut self, _panels: &[P], _active: usize, _ui: &mut Ui, _cx: &mut BodyCx<'_>) {}
 
+    /// Whether `group_header` shows right after the group's tab strip in place of before it, the strip then taking
+    /// only the room its tabs need (the default is before): a document view whose own tabs follow the panel's tab.
+    fn header_after_tabs(&mut self, _panels: &[P], _active: usize) -> bool {
+        false
+    }
+
     /// The host's rows of `panel`'s menu, shown before the dock's own rows (the default has none): command rows,
     /// which run by themselves. Read while the menu of `panel`'s group is open, and once per pass for whether the
     /// group shows its panel menu button.

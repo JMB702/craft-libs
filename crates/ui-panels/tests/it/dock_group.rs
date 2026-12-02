@@ -306,3 +306,30 @@ fn underlined_tabs_mark_only_the_shown_tab_along_its_bottom_edge() {
     assert_eq!(other, 0, "the other tab has none");
     assert_eq!(bars(PanelTabLook::Plain).0, 0, "plain tabs have no bottom bar");
 }
+
+// The host's header items after the tabs: they sit right after the last tab, not before the first, and the strip takes
+// only the room its tabs need, so no empty room stands between them. Without the flag they come first, as before.
+#[trial]
+fn header_items_after_the_tabs_follow_the_last_tab() {
+    let places = |after: bool| {
+        let panels = vec![PanelTitle::new(PanelKey::new(1), "Timeline"), PanelTitle::new(PanelKey::new(2), "Audio")];
+        let mut fixture = Fixture::new(move |ui| {
+            let group = DockGroup::new(1usize, Titles::from_content(panels.clone()), panels[0].key).extra(|ui, _| {
+                Button::new("Sequence A").show(ui);
+            });
+            let group = if after { group.extra_after_tabs() } else { group };
+            let _ = group.show_at(ui, Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(600.0, 240.0)), |_, _| ());
+        });
+        fixture.settle();
+        let Some(first) = fixture.by_label("Timeline") else { panic!("the first tab shows") };
+        let Some(last) = fixture.by_label("Audio") else { panic!("the last tab shows") };
+        let Some(item) = fixture.by_label("Sequence A") else { panic!("the header item shows") };
+        (first.rect, last.rect, item.rect)
+    };
+    let (first, last, item) = places(true);
+    assert!(item.left() >= last.right() - 0.5, "the item {item:?} follows the last tab {last:?}");
+    assert!(item.left() - last.right() < 24.0, "no empty room between the last tab {last:?} and the item {item:?}");
+    assert!(first.left() < 30.0, "the tabs start at the group's start edge: {first:?}");
+    let (first, _, item) = places(false);
+    assert!(item.right() <= first.left() + 0.5, "without the flag the item {item:?} comes before the tabs {first:?}");
+}
